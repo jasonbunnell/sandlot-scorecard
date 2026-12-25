@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block content %}
+<main>
+<small>Game log</small><h1>Scorecards</h1>
+{% for game in games %}
+<article class="pad row">
+<div><small>#{{ game.pk }} · {{ game.created|date:"M j, Y"|default:"Original game" }} ·
+{% if game.state.done %}Final{% elif game.state.t %}Bottom {{ game.inning }}{% else %}Top {{ game.inning }}{% endif %}</small>
+<h2><a href="{% url 'game' game.pk %}">{{ game.teams.0.0 }} {{ game.state.scores.0 }} at {{ game.teams.1.0 }} {{ game.state.scores.1 }}</a></h2>
+{{ game.state.cards.0|length }} visitor and {{ game.state.cards.1|length }} home plate appearances</div>
+<a href="{% url 'game' game.pk %}">{% if game.state.done %}Review{% else %}Resume{% endif %} scorecard →</a>
+</article>
+{% empty %}
+<article class="pad">No games yet. <a href="{% url 'new' %}">Start your first scorecard</a></article>
+{% endfor %}
+</main>
+{% endblock %}

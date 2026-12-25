@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.sqlite3*
+.env
+.env.*
+.aws/
+.codex/
+.agents/
+.idea/
+.vscode/
+.DS_Store

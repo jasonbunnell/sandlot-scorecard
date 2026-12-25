@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block content %}
+<main><h1>{% if form.instance.pk %}Edit{% else %}Add{% endif %} team</h1>
+<article class="pad"><form method="post">{% csrf_token %}
+{{ form.as_p }}
+<p>Stats follow the exact player name on this team. Renaming a player starts a separate stat line.</p>
+<button class="cta">Save team</button> <a href="{% url 'teams' %}">Cancel</a>
+</form></article></main>
+{% endblock %}

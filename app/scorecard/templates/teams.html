@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<main>
+<div class="row"><h1>Teams</h1><a class="cta" href="{% url 'add' %}">+ Add team</a></div>
+{% for club in clubs %}
+<article class="pad">
+<div class="row"><h2>{{ club.name }}</h2><a href="{% url 'edit' club.pk %}">Edit team</a></div>
+{{ club.info }}{% if club.coaches %}<p>Coaches · {{ club.coaches }}</p>{% endif %}
+<p>Batting totals across all scorecards, including games in progress</p>
+<table><tr><th>Player</th><th>AB</th><th>H</th><th>R</th><th>BB</th><th>AVG</th></tr>
+{% for name, stats in club.players %}
+<tr><td>{{ name }}{% if name not in club.roster %} (former){% endif %}</td>{% for value in stats %}<td>{{ value }}</td>{% endfor %}</tr>
+{% endfor %}
+<tr><th>Team</th>{% for value in club.stats %}<th>{{ value }}</th>{% endfor %}</tr></table>
+</article>
+{% empty %}<p>Add a team to save its roster, coaches and batting stats.</p>{% endfor %}
+</main>
+{% endblock %}

@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block content %}
+<main>
+<h1>New scorecard</h1>
+<p>Use numbered players or choose nine hitters from a saved team. Drag hitters or use the arrows to set the batting order. <a href="{% url 'add' %}">Add a team</a></p>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<form method="post">{% csrf_token %}
+<section class="lineups">
+{% for side in "01" %}
+<article class="pad">
+<h2>{% if forloop.first %}Visitor{% else %}Home{% endif %}</h2>
+<select name="team{{ side }}" aria-label="Team {{ side }}">
+<option value="">Numbered players</option>
+{% for club in clubs %}<option value="{{ club.id }}" {% if club.roster|length < 9 %}disabled{% endif %}>{{ club.name }}{% if club.roster|length < 9 %} · needs 9 players{% endif %}</option>{% endfor %}
+</select>
+<div class="picker"></div><ol></ol>
+</article>
+{% endfor %}
+</section>
+<button class="cta">Start scorecard</button>
+</form></main>
+{{ clubs|json_script:"clubs" }}
+<script>
+const clubs=JSON.parse(document.getElementById('clubs').textContent)
+document.querySelectorAll('.lineups article').forEach((panel,side)=>{
+ const select=panel.querySelector('select'),picker=panel.querySelector('.picker'),list=panel.querySelector('ol')
+ let order=[], roster=[], dragged
+ function button(label,action,title){
+  const b=document.createElement('button')
+  b.type='button'
+  b.textContent=label
+  b.onclick=action
+  b.setAttribute('aria-label',title)
+  return b
+ }
+ function move(from,to){
+  if(to<0||to>=order.length)return
+  order.splice(to,0,order.splice(from,1)[0])
+  draw()
+ }
+ function draw(){
+  picker.replaceChildren()
+  list.replaceChildren()
+  if(!select.value){
+   picker.textContent='Player 1 through Player 9'
+   return
+  }
+  const count=document.createElement('p')
+  count.textContent=order.length+' of 9 hitters selected'
+  picker.append(count)
+  if(order.length<9){
+   picker.append(button('Use first nine',()=>{order=roster.slice(0,9);draw()},'Use first nine'))
+   for(const name of roster)if(!order.includes(name)){
+    picker.append(button('+ '+name,()=>{order.push(name);draw()},'Add '+name))
+   }
+  }
+  order.forEach((name,i)=>{
+   const li=document.createElement('li'),label=document.createElement('span'),field=document.createElement('input')
+   field.type='hidden'
+   field.name='order'+side
+   field.value=name
+   label.textContent='⠿ '+name
+   li.draggable=true
+   li.ondragstart=e=>{dragged=i;e.dataTransfer.setData('text/plain',name)}
+   li.ondragend=()=>{dragged=undefined}
+   li.ondragover=e=>e.preventDefault()
+   li.ondrop=e=>{e.preventDefault();if(dragged!==undefined)move(dragged,i);dragged=undefined}
+   li.append(field,label,button('↑',()=>move(i,i-1),'Move up '+name),
+    button('↓',()=>move(i,i+1),'Move down '+name),
+    button('×',()=>{order.splice(i,1);draw()},'Remove '+name))
+   list.append(li)
+  })
+ }
+ select.onchange=()=>{
+  roster=clubs.find(c=>String(c.id)===select.value)?.roster||[]
+  order=[]
+  draw()
+ }
+ select.onchange()
+})
+document.querySelector('form').onsubmit=e=>{
+ const [a,b]=document.querySelectorAll('.lineups select')
+ if(a.value&&a.value===b.value){e.preventDefault();alert('Choose two different teams.');return}
+ for(const s of [a,b])if(s.value&&s.parentNode.querySelectorAll('li').length!==9){
+  e.preventDefault();alert('Choose nine hitters for each saved team.');return
+ }
+}
+</script>
+{% endblock %}

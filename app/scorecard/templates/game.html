@@ -1,0 +1,101 @@
+{% extends "base.html" %}{% block content %}
+<div id="board" aria-live="polite"></div><div id="warning"></div>
+<main><div id="tabs"></div><div id="view"></div></main><dialog id="editor"></dialog>
+{% csrf_token %}
+{{ game|json_script:"initial" }}
+<script>
+function diamond(base){
+ let path=['24,41','41,24','24,7','7,24','24,41'].slice(0,base+1).join(' ')
+ return `<svg width="44" height="44" viewBox="0 0 48 48" aria-label="${base===4?'Scored':'Bases reached '+base}"><path d="M24 41L41 24 24 7 7 24Z" stroke="#b1bfb2" fill="${base===4?'#22705b':'none'}"/><polyline points="${path}" stroke="#176550" stroke-width="3" fill="none"/></svg>`
+}
+const range=n=>Array.from({length:n},(_,i)=>i)
+let game=JSON.parse(document.getElementById('initial').textContent)
+const labels=game.labels
+let saving=false
+let page=0,side=0,player=0,state
+const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
+async function save(action,fields={}){
+ if(saving)return
+ saving=true
+ warning.textContent='Saving…'
+ document.querySelector('header').inert=view.inert=true
+ try{
+  const response=await fetch(location.pathname,{
+   method:'POST',
+   headers:{'Content-Type':'application/json','X-CSRFToken':document.querySelector('[name=csrfmiddlewaretoken]').value},
+   body:JSON.stringify({action,revision:game.revision,...fields})
+  })
+  const result=await response.json()
+  if(!response.ok){warning.textContent=result.error;return}
+  game=result
+  warning.textContent=''
+  show(0)
+ }catch{
+  warning.textContent='Save unconfirmed. Reload to check the last entry.'
+ }finally{
+  document.querySelector('header').inert=view.inert=false
+  saving=false
+ }
+}
+function undo(){save('undo')}
+function setup(){
+ editor.innerHTML=`<form><h2>Edit teams</h2><div class="row">${game.teams.map((team,t)=>`<label>${t?'Home':'Visitor'}${team.map((v,i)=>`<input ${game.saved[t]?"readonly":""} required maxlength="32" aria-label="${i?'Batter '+i:'Team name'}" value="${esc(v)}">`).join('')}</label>`).join('')}</div>
+ <button>Save changes</button><button type="button" onclick="editor.close()">Cancel</button></form>`
+ editor.querySelector('form').onsubmit=e=>{
+  e.preventDefault()
+  const values=Array.from(editor.querySelectorAll('input'),el=>el.value.trim())
+  if(values.includes(''))return alert('Enter a name in each field.')
+  editor.close()
+  save('edit',{teams:[values.slice(0,10),values.slice(10)]})
+ }
+ editor.showModal()
+}
+function play(p){
+ const {bases,t,outs}=state
+ function record(moves){save('play',{play:p,moves})}
+ if(!bases.length||!['1B','2B','3B'].includes(p))return record()
+ const step=Number(p[0])
+ editor.innerHTML=`<form><h2>${labels[p]}</h2>${bases.map(r=>`<p><label>${esc(game.teams[t][r.i+1])} from base ${r.b} <select id="r${r.b}">${[2,3,4,0].filter(b=>!b||b>step&&b>=r.b).map(b=>`<option value="${b}" ${b===Math.min(4,r.b+step)?'selected':''}>${['Out','','Second','Third','Home'][b]}</option>`).join('')}</select></label></p>`).join('')}<button>Record play</button><button type="button" onclick="editor.close()">Cancel</button></form>`
+ editor.querySelector('form').onsubmit=e=>{
+  e.preventDefault()
+  let moves={},ahead=4,total=outs
+  for(let b=3;b;b--){
+   let input=document.getElementById('r'+b)
+   if(!input)continue
+   let dest=moves[b]=+input.value
+   if(!dest){total++;continue}
+   if(dest>ahead)return alert('Check runner order and occupied bases.')
+   ahead=dest===4?4:dest-1
+  }
+  if(total>3)return alert('Too many outs.')
+  editor.close();record(moves)
+ }
+ editor.showModal()
+}
+function show(next,team,index=0){
+ page=next;state=game.state
+ const {balls,strikes,outs,lines,scores,cards,t,n,done,bases,last}=state
+ side=team??(page?side:t);player=index
+ const innings=range(Math.max(9,n+1)),names=game.teams[side].map(esc),at=cards[side].length%9
+ const phase=done?'Final':(t?'Bottom':'Top')+' of '+(n+1)
+ board.innerHTML=`<div class="counts"><span>${done?"FINAL":(t?"BOT ":"TOP ")+(n+1)}</span><span>BALL <b>${balls}</b></span><span>STRIKE <b>${strikes}</b></span><span>OUT <b>${outs}</b></span></div><table aria-label="Line score"><tr><th></th>${innings.map(i=>'<th>'+(i+1)+'</th>').join('')}<th>RUNS</th></tr>${[1,0].map(s=>`<tr><td>${s?'HOME':'VISITOR'}</td>${innings.map(i=>'<td>'+(lines[s][i]??'×')+'</td>').join('')}<td>${scores[s]}</td></tr>`).join('')}</table>`
+ tabs.innerHTML=['Scorecard','Game stats','Player'].map((v,i)=>`<button class="${page===i?'active':''}" onclick="show(${i},${i===0?state.t:side},${page?player:at})">${v}</button>`).join('')
+ function stats(rows){
+  let ab=rows.filter(r=>r.p!=='BB').length,h=rows.filter(r=>['1B','2B','3B','HR'].includes(r.p)).length
+  return {AB:ab,H:h,R:rows.filter(r=>r.b===4).length,BB:rows.length-ab,AVG:ab?(h/ab).toFixed(3).replace(/^0/,''):'—'}
+ }
+ const rows=cards[side],summary=stats(page===2?rows.filter(r=>r.i===player):rows)
+ const table=`<article><table><tr><th>${names[0]}</th>${(page?Object.keys(summary):innings.map(i=>i+1)).map((v,i)=>`<th class="${!page&&i===n?'live':''}">${v}</th>`).join('')}</tr>${range(9).map(i=>{
+  let entries=rows.filter(r=>r.i===i)
+  return `<tr class="${!done&&!page&&side===t&&at===i?'current':''}"><td>${i+1} <button onclick="show(2,${side},${i})">${names[i+1]}</button></td>${page?Object.values(stats(entries)).map(v=>'<td>'+v+'</td>').join(''):innings.map(j=>'<td>'+entries.filter(r=>r.n===j).map(r=>diamond(r.b)+r.p).join('<br>')+'</td>').join('')}</tr>`
+ }).join('')}</table></article>`
+ view.innerHTML=`<div class="row"><div><small>${phase}</small><h1>${game.teams.map(a=>esc(a[0])).join(' at ')}</h1></div>${game.saved.every(Boolean)?'':'<button onclick="setup()">Edit teams</button>'}</div>`+
+ (page?`<select aria-label="Team" onchange="show(page,+this.value)">${game.teams.map((a,i)=>`<option value="${i}" ${side===i?'selected':''}>${esc(a[0])}</option>`).join('')}</select> ${page===2?`<select aria-label="Player" onchange="show(2,side,+this.value)">${names.slice(1).map((v,i)=>`<option value="${i}" ${player===i?'selected':''}>${v}</option>`).join('')}</select>`:''}
+ <article class="stats">${Object.entries(summary).map(([k,v])=>`<div><strong>${v}</strong>${k}</div>`).join('')}</article>${page===1?table:rows.filter(r=>r.i===player).map(r=>`<p>Inning ${r.n+1} · ${labels[r.p]}${r.b===4?' · Scored':''}</p>`).join('')||'<p>No completed plate appearances.</p>'}`:
+ `<div class="switch">${['Visitor','Home'].map((label,i)=>`<button class="${side===i?'active':''}" onclick="show(0,${i})">${label} · ${esc(game.teams[i][0])}</button>`).join('')}</div>
+ <section>${table}<aside>${!done&&side!==t?`<p>${esc(game.teams[t][0])} batting</p><button class="cta" onclick="show(0)">Return to batter</button>`:done?`<h2>${esc(game.teams[+(scores[1]>scores[0])][0])} wins</h2>`:`<small>At bat · ${names[0]}</small><h2>${names[at+1]}</h2><p>${bases.map(r=>['','1st','2nd','3rd'][r.b]+' · '+names[r.i+1]).join('<br>')||'Bases empty'}</p>
+ <div class="choices">${Object.entries(labels).map(([k,v])=>`<button class="${['Ball','Strike'].includes(k)?'primary':''}" onclick="play('${k}')">${v}</button>`).join('')}</div>`}
+ <p>${last?'Last · '+esc(last):'Ready for the first pitch'}</p><button onclick="undo()" ${game.count?'':'disabled'}>↶ Undo last entry</button></aside></section>`)
+}
+show(0)
+</script>{% endblock %}
